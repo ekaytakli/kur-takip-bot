@@ -49,6 +49,11 @@ def convert(snapshot: "Snapshot", amount: Decimal, source: str, target: str) -> 
     rates = {"USD": snapshot.usd, "EUR": snapshot.eur, "TRY": Decimal(1)}
     if source not in rates or target not in rates:
         raise ValueError("Desteklenen para birimleri: USD, EUR, TRY.")
+    if any(
+        not isinstance(rate, Decimal) or not rate.is_finite() or rate <= 0
+        for rate in (rates[source], rates[target])
+    ):
+        raise ValueError("Kur verisi geçersiz. Hesaplama yapılmadı; daha sonra tekrar deneyin.")
     return amount * rates[source] / rates[target]
 
 

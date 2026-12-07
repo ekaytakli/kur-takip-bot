@@ -12,7 +12,14 @@ htmlcov/
 data/
 *.db
 *.db-*
+*.db.*
+*.bak
 *.sqlite*
 *.log
 .idea/
 .vscode/
+artifacts/
+*.key
+*.pem
+*.p12
+*.pfx

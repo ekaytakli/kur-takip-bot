@@ -155,42 +155,64 @@ def chart_png(history: History, days: int, today: date | None = None) -> bytes:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         from matplotlib.dates import DateFormatter
         from matplotlib.figure import Figure
-        from matplotlib.ticker import FuncFormatter
+        from matplotlib.ticker import FuncFormatter, MaxNLocator
 
-        fig = Figure(figsize=(10, 5.4), dpi=140, facecolor="#f6f8fc")
+        navy, green, white, muted = "#0B1426", "#32D39A", "#F5F7FA", "#A9B9CC"
+        # Square layout, short labels and fewer ticks stay readable in a mobile chat.
+        fig = Figure(figsize=(8, 8), dpi=150, facecolor=navy)
         canvas = FigureCanvasAgg(fig)
-        ax = fig.add_subplot(111)
+        ax = fig.add_axes((0.16, 0.29, 0.78, 0.39), facecolor=navy)
+        dates = [p.day for p in points]
+        values = [float(p.close) for p in points]
+        pad = max((max(values) - min(values)) * 0.17, max(values) * 0.0001)
+        ax.set_ylim(min(values) - pad, max(values) + pad)
         ax.plot(
-            [p.day for p in points],
-            [float(p.close) for p in points],
-            color="#2563eb",
+            dates,
+            values,
+            color=green,
             marker="o",
-            markersize=4,
-            linewidth=2,
+            markersize=5,
+            linewidth=2.8,
         )
-        ax.set_title(
-            f"{history.currency}/TRY • Son {days} gün",
-            loc="left",
-            pad=18,
-            fontsize=17,
-            fontweight="bold",
-            color="#14213d",
+        ax.fill_between(dates, values, min(values) - pad, color=green, alpha=0.07)
+        ax.scatter(dates[-1], values[-1], s=65, color=green, edgecolors=white, zorder=4)
+        tick_count = min(4, len(points))
+        ax.set_xticks(
+            [points[round(i * (len(points) - 1) / (tick_count - 1))].day for i in range(tick_count)]
         )
-        ax.set_ylabel("Gösterge kur (TL)")
         ax.xaxis.set_major_formatter(DateFormatter("%d.%m"))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.yaxis.set_major_formatter(FuncFormatter(lambda x, pos: f"{x:.4f}".replace(".", ",")))
-        ax.grid(alpha=0.2)
-        ax.spines[["top", "right"]].set_visible(False)
+        ax.tick_params(axis="both", labelsize=15, colors=muted, length=0, pad=10)
+        ax.grid(axis="y", color="#233451", linewidth=0.8)
+        ax.spines[:].set_visible(False)
+        fig.text(0.08, 0.92, "KurTakip", fontsize=26, fontweight="bold", color=white)
+        fig.text(0.92, 0.925, "DÖVİZ", fontsize=13, fontweight="bold", color=green, ha="right")
+        fig.text(0.08, 0.83, f"{history.currency}/TRY", fontsize=24, fontweight="bold", color=white)
+        fig.text(0.92, 0.835, f"Son {days} gün", fontsize=17, color=muted, ha="right")
         fig.text(
-            0.11,
-            0.05,
-            "Kaynak: biquote OHLC • Tamamlanmış günlük kapanışlar (UTC)\n"
-            f"Veri: {points[0].day:%d.%m.%Y} – {points[-1].day:%d.%m.%Y} • "
-            "Eksik günler doldurulmaz.",
-            fontsize=9,
-            color="#475569",
+            0.08,
+            0.755,
+            f"{points[-1].close:.4f} TL".replace(".", ","),
+            fontsize=34,
+            fontweight="bold",
+            color=green,
         )
-        fig.subplots_adjust(left=0.12, right=0.97, bottom=0.22, top=0.85)
+        fig.text(0.08, 0.71, f"Son kapanış · {points[-1].day:%d.%m.%Y}", fontsize=16, color=muted)
+        change = percent(points[-1].close, points[0].close)
+        fig.text(
+            0.08, 0.20, f"Dönem değişimi  {change}", fontsize=17, fontweight="bold", color=white
+        )
+        fig.text(
+            0.08,
+            0.075,
+            "Tamamlanmış günlük kapanışlar · UTC\n"
+            f"Veri: {points[0].day:%d.%m.%Y} – {points[-1].day:%d.%m.%Y} · {len(points)} gözlem\n"
+            "Kaynak: biquote OHLC · Eksik günler doldurulmaz.",
+            fontsize=14,
+            color=muted,
+            linespacing=1.8,
+        )
         output = BytesIO()
         canvas.print_png(output)
         return output.getvalue()

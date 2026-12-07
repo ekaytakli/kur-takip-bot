@@ -55,7 +55,7 @@ def test_valid_inputs():
 
 async def test_command_create_list_delete_and_isolation(db, snapshot):
     handlers, update, ctx = objects(db, snapshot)
-    update.effective_message.text = "/alarm"
+    update.effective_message.text = "/alarm USD ust 40"
     ctx.args = ["USD", "ust", "40"]
     await handlers.command(update, ctx)
     aid = (await db.list_user(1))[0].id

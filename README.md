@@ -1,4 +1,4 @@
-# Kur Takip Asistanı
+# KurTakip
 
 [@KurTakipAsistaniBot](https://t.me/KurTakipAsistaniBot) için Python ile geliştirilmiş,
 Türkçe Telegram kur takip ve hedef alarm uygulaması. USD/TRY ve EUR/TRY için
@@ -13,6 +13,7 @@ barındırma garantisi verilmez.
 ## Özellikler
 
 - Türkçe komutlar, inline menüler ve adımlı alarm oluşturma.
+- Tek komut kataloğundan üretilen yardım ve Telegram menüsü; doğrudan komut regresyonları.
 - Varsayılan anahtarsız biquote piyasa verisi; iki parite için tek istek ve 60 saniye önbellek.
 - Pariteye özel fiyat zamanı/kaynak gösterimi; kapalı veya eski veride alarm engeli.
 - İsteğe bağlı ECB günlük referans modu; modlar arasında otomatik geçiş yapılmaz.
@@ -42,6 +43,7 @@ Kurulum bu kilit dosyasını kısıt olarak kullanır; Docker'a test araçları 
 kur_bot/
   __main__.py       Giriş noktası ve güvenli hata çıkışı
   app.py            Bağımlılıklar, polling, zamanlanmış görev, kapanış
+  commands.py       Komut kataloğu, yardım metni ve ortak komut ayrıştırma
   config.py         Ortam ayarları ve doğrulama
   handlers.py       Türkçe komutlar ve düğme akışları
   models.py         Decimal tabanlı doğrulama ve alan modelleri
@@ -67,6 +69,31 @@ Telegram güncellemeleri sıralı işlenir. Zamanlanmış görev eşzamanlı ça
 servis kilitleri ve SQLite atomik durum geçişleri aynı alarmın yeniden
 gönderilmesini önler. SQLite işlemleri kısa bağlantılarla `asyncio.to_thread`
 üzerinde çalışır; HTTP çağrıları asenkrondur. Veritabanı WAL modunda açılır.
+
+## İkinci geliştirme aşaması: komutlar ve arayüz
+
+12 kullanıcı komutu `kur_bot/commands.py` içinde tek listede tanımlıdır.
+Telegram komut menüsü ve `/yardim` bu listeden üretilir. Açılışta varsayılan
+ve tüm özel sohbet kapsamları, genel dil ve `tr` için aynı komutlarla güncellenir.
+Değişikliğin canlı menüye ulaşması için mevcut tek bot süreci yeniden başlatılmalıdır.
+
+Yönlendirme sırası: kayıtlı `CommandHandler` → diğer komutlar → callback menüleri
+→ komut olmayan metin. Bütün komutlar gerçek Telegram Update ve Application
+yönlendirmesiyle ağsız test edilir. `/hesapla 100 USD TRY`, bot adına yöneltilen
+biçim ve büyük harfli `/HESAPLA` desteklenir. `BOT_COMMAND` metaverisi eksik
+olsa da eğik çizgili metin komut olarak ayrıştırılır; alarm tutarı sanılmaz.
+Argümanlar mesajdan okunur; fallback handler'da boş kalabilen `context.args`
+kullanılmaz. Başka bota yöneltilen komutlara yanıt verilmez.
+
+İncelemede standart küçük harfli, metaverili `/hesapla 100 USD TRY` ilk kodda
+da geçti. Bozuk olduğu testle gösterilen yollar büyük harfli komut ve eksik
+metaveridir. Kullanıcının canlı hatasının tam olarak hangi yoldan oluştuğu,
+eski olayın logu olmadan kesinleştirilemez. Tek seferlik genel hesaplama hatası
+için de kalıcı olay kaydı bulunmadı; doğrulanmamış bir kök neden ileri sürülmez.
+Geçersiz dönüşüm kurları doğrulama hatasıdır; Decimal, HTTP ve SQLite kaynaklı
+beklenen hesaplama sorunları güvenli kullanıcı yanıtı üretir. Diğer hatalarda
+yalnızca tür, izin verilen komut adı ve proje dosya/satır konumu loglanır.
+Token, istek URL'si, kullanıcı mesajı, tutar ve exception metni loglanmaz.
 
 ## Kur kaynağı ve veri sözleşmesi
 
@@ -286,6 +313,11 @@ hakları da geçerlidir. OHLC farklı geçmiş kaynakları/tick derlemeleri içe
 canlı broker fiyatı ile aynı veri dizisi olduğu varsayılmaz.
 
 Grafikler yerelde Matplotlib ile üretilir ve Telegram'a fotoğraf olarak gönderilir.
+KurTakip tasarımı koyu lacivert (`#0B1426`) ve yeşil (`#32D39A`) kullanır.
+1200×1200 kare resim; büyük son kapanış fiyatı, en fazla dört tarih etiketi,
+belirgin işaretçiler ve geniş yazılarla mobil sohbet için düzenlenmiştir.
+Grafikteki “Dönem değişimi”, çizilen ilk ve son gerçek kapanış arasındaki orandır;
+`/degisim` ekranındaki günlük/haftalık oranlarla aynı dönem olmak zorunda değildir.
 7 ve 30 **takvim günü** seçilir; yalnızca `isOpen=false` tamamlanmış UTC günlük
 mumlar çizilir. Kaynak, gerçek veri aralığı ve tarih ekseni resimde görünür.
 Hafta sonu veya eksik günler yapay fiyatla doldurulmaz; noktalar gerçek kapanışlardır.
@@ -492,6 +524,30 @@ sistemiyle çalışır. Test için `kur-takip-bot:product-check` ayrı etiketi k
 - Dış servis kesintisinde son başarılı veri gösterilir; veri eşiği aşılmışsa
   bildirim gönderilmez. Yeniden deneme beklemesi de veritabanında korunur.
 - Bağımlılıkların güvenlik güncellemeleri düzenli olarak izlenmelidir.
+
+## Git ve GitHub güvenlik denetimi
+
+Salt okunur, değerleri çıktıya dökmeyen denetim:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.audit_repository --remote --report artifacts/security-audit.json
+git diff --check
+```
+
+Araç tüm yerel blob/commit/tag nesnelerini (reflog ve erişilemeyen nesneler dahil),
+geçmişteki hassas dosya yollarını ve mevcut paylaşılabilir dosyaları örüntülerle
+tarar. Telegram/GitHub/AWS/API anahtarı, özel anahtar ve kimlik bilgili URL
+örüntülerinde yalnızca kural adı, dosya ve nesne kimliği raporlanır; eşleşen değer
+yazılmaz. Yerel `.env`, üretim veritabanı ve log dosyaları açılmaz. Git bütünlüğü
+ve ignore kuralları ayrıca kontrol edilir. `.env.example` paylaşılabilir kalır;
+`.env*`, veritabanları/yedekleri, anahtar dosyaları ve `artifacts/` dışlanır.
+
+`--remote`, GitHub'ın herkese açık dal/etiket ref'lerini anonim API ile okur ve
+yerel taramada kapsanan nesnelerde bulunmalarını doğrular. Fetch, commit, push
+veya geçmiş yeniden yazma yapmaz. Çıkış 0: taranan kapsamda bulgu yok; 1: bulgu;
+2: denetim/uzak kapsam tamamlanamadı. Gizli, farklı biçimli veya şifreli bir
+değerin yokluğunu örüntü taraması mutlak olarak kanıtlayamaz. GitHub Actions
+secrets, özel PR/fork geçmişi ve üçüncü taraf kopyaları bu denetimin kapsamında değildir.
 
 ## Portföy
 

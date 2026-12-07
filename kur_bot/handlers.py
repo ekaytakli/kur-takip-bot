@@ -2,13 +2,17 @@
 
 import asyncio
 import logging
+import sqlite3
 from datetime import datetime
+from decimal import DecimalException
 from io import BytesIO
 
+import httpx
 from telegram import InlineKeyboardButton as Button
 from telegram import InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from kur_bot.commands import COMMAND_NAMES, HELP, parse_command
 from kur_bot.config import Settings
 from kur_bot.database import Database
 from kur_bot.history import HistoryUnavailable, change_text, chart_png
@@ -17,36 +21,15 @@ from kur_bot.presentation import mode_description, quote_details, rate_text
 from kur_bot.rates import RateService, RatesUnavailable
 
 LOGGER = logging.getLogger(__name__)
-HELP = (
-    "Kur Takip Asistanı • Kullanım\n\n"
-    "/kur — USD/TRY ve EUR/TRY kurları ve veri zamanları\n"
-    "/hesapla 100 USD TRY — Döviz hesaplama\n"
-    "/degisim — Günlük ve haftalık kapanış değişimleri\n"
-    "/grafik USD 7 — Son 7 günlük grafik (USD/EUR, 7/30)\n"
-    "/ozet 09:00 — Her gün İstanbul saatiyle özet\n"
-    "/ozet kapat — Günlük özeti kapat\n"
-    "/alarm — Düğmelerle alarm oluştur\n"
-    "/alarm USD ust 45,50 — Kur ≥ 45,50 TL\n"
-    "/alarm EUR alt 48 — Kur ≤ 48 TL\n"
-    "/alarmlar — Aktif, tamamlanan, iptal edilen alarmlar\n"
-    "/sil 12 — Size ait #12 alarmını iptal et\n"
-    "/yardim — Bu açıklama\n"
-    "/iptal — Alarm oluşturmayı iptal et\n\n"
-    "/kimlik — Bildirim testi için özel sohbet ID'niz\n\n"
-    "Alarmlar tek seferliktir; eşitlik de hedefe ulaşma sayılır. "
-    "Koşul zaten sağlanıyorsa ilk kontrolde bildirim gelir. "
-    "Verinin kaynağı ve güncelliği /kur ekranında gösterilir. "
-    "Eski veya piyasa kapalı verilerle alarm gönderilmez."
-)
 MENU = InlineKeyboardMarkup(
     [
         [
-            Button("Döviz kurları", callback_data="menu:kur"),
-            Button("Döviz hesapla", callback_data="menu:hesapla"),
+            Button("Kurlar", callback_data="menu:kur"),
+            Button("Hesapla", callback_data="menu:hesapla"),
         ],
         [
-            Button("Kur grafikleri", callback_data="menu:grafik"),
-            Button("Kur değişimleri", callback_data="menu:degisim"),
+            Button("Grafikler", callback_data="menu:grafik"),
+            Button("Değişimler", callback_data="menu:degisim"),
         ],
         [
             Button("Alarm oluştur", callback_data="menu:alarm"),
@@ -75,19 +58,22 @@ class Handlers:
         if not update.effective_user or not update.effective_chat:
             return False
         if update.effective_chat.type != "private":
-            await self.reply(
-                update, "Alarmlarınızı yönetmek için @KurTakipAsistaniBot ile özel sohbet açın."
-            )
+            await self.reply(update, "KurTakip’i kullanmak için botla özel sohbet açın.")
             return False
         return True
 
     async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self.allowed(update):
             return
+        username = getattr(getattr(context, "bot", None), "username", None)
+        parsed = parse_command(update.effective_message.text or "", username)
+        if not parsed:
+            return
         context.user_data.pop("draft", None)
         context.user_data.pop("utility", None)
-        name = update.effective_message.text.split()[0].split("@")[0][1:]
-        await self.route(name, update, context, context.args or [])
+        name, args = parsed
+        # Fallback handlers do not populate context.args. Parse once from the message.
+        await self.route(name, update, context, args)
 
     async def route(
         self, name: str, update: Update, context: ContextTypes.DEFAULT_TYPE, args: list[str]
@@ -95,13 +81,9 @@ class Handlers:
         if name == "start":
             await self.reply(
                 update,
-                "Kur Takip Asistanı\n\n"
-                "USD/TRY ve EUR/TRY kurlarını takip edin, "
-                "hedef kurunuza ulaşıldığında bildirim alın.\n\n"
-                "• Kurları görüntüleyin\n"
-                "• USD, EUR ve TRY arasında hesaplayın\n"
-                "• Grafikleri ve geçmiş değişimleri inceleyin\n"
-                "• Kur alarmı ve günlük özet ayarlayın\n\n"
+                "KurTakip\n\n"
+                "Kurları izleyin, döviz hesaplayın ve hedefinizde bildirim alın.\n"
+                "Grafikler, alarm geçmişi ve günlük özet bir arada.\n\n"
                 f"{mode_description(self.settings.rate_provider)}\n\n"
                 "Başlamak için aşağıdaki menüden bir işlem seçin.",
                 MENU,
@@ -115,8 +97,9 @@ class Handlers:
                 context.user_data["utility"] = ("convert", datetime.now().timestamp())
                 await self.reply(
                     update,
-                    "Döviz Hesaplama\n\nTutar, kaynak ve hedef para birimini "
-                    "yazın.\nÖrnek: 100 USD TRY\nUSD, EUR ve TRY desteklenir.\nİptal: /iptal",
+                    "Döviz Hesaplama\n\n100 USD TRY gibi bir tutar ve iki para birimi yazın.\n"
+                    "Desteklenenler: USD, EUR, TRY.\nDoğrudan komut: /hesapla 100 USD TRY\n"
+                    "Vazgeçmek için /iptal yazın.",
                     MENU,
                 )
         elif name == "grafik":
@@ -221,6 +204,15 @@ class Handlers:
             result = convert(snapshot, amount, source, target)
         except (ValueError, RatesUnavailable) as exc:
             await self.reply(update, str(exc), MENU)
+            return
+        except (DecimalException, sqlite3.Error, httpx.HTTPError) as exc:
+            LOGGER.warning("calculation_unavailable:%s", type(exc).__name__)
+            await self.reply(
+                update,
+                "Kur verisi şu anda işlenemiyor. Hesaplama yapılmadı. "
+                "Kısa bir süre sonra yeniden deneyin.",
+                MENU,
+            )
             return
         await self.reply(
             update,
@@ -498,6 +490,11 @@ class Handlers:
             await self.reply(update, "Menü geçersiz. /yardim ile yeniden başlayın.")
 
     async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        # Some imported/client messages omit BOT_COMMAND entities; never consume a
+        # slash command as an alarm amount or calculator input in that case.
+        if (update.effective_message.text or "").lstrip().startswith("/"):
+            await self.command(update, context)
+            return
         if not await self.allowed(update):
             return
         utility = context.user_data.get("utility")
@@ -536,6 +533,21 @@ class Handlers:
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     # Never log exception strings or update bodies; Telegram URLs can include the token.
     LOGGER.error("handler_failed:%s", type(context.error).__name__)
+    # Only fixed project file/line and an allowlisted action; no exception text,
+    # Telegram body, amounts, user IDs, URL, token or local variables.
+    action = "other"
+    if isinstance(update, Update) and update.effective_message:
+        parsed = parse_command(update.effective_message.text or "")
+        if parsed and parsed[0] in COMMAND_NAMES:
+            action = parsed[0]
+    frame = context.error.__traceback__
+    location = "unknown"
+    while frame:
+        filename = frame.tb_frame.f_code.co_filename.replace("\\", "/")
+        if "/kur_bot/" in filename:
+            location = f"{filename.rsplit('/', 1)[-1]}:{frame.tb_lineno}"
+        frame = frame.tb_next
+    LOGGER.error("handler_location:%s:%s", action, location)
     if isinstance(update, Update) and update.effective_message:
         try:
             await update.effective_message.reply_text(

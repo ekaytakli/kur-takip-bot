@@ -49,6 +49,22 @@ gösterilir. Böylece dış servis hataları kullanıcıya anlaşılır biçimde
 
 ## Gösterilen teknik yetkinlikler
 
+İkinci geliştirme aşamasında komut kayıtları, yardım ve Telegram komut menüsü
+tek kataloğa taşındı. Doğrudan komut, büyük harfli komut, bot adına yöneltilen
+komut ve komut metaverisi eksik mesaj yolları gerçek Telegram Update nesneleriyle
+test edilir. Başka bota yönelik komutlar yok sayılır; bilinmeyen komutlar
+yardıma yönlendirilir. Hesaplama verisi ve hata yanıtları için regresyonlar vardır.
+
+Grafikler KurTakip’in koyu lacivert ve yeşil renkleriyle 1200×1200 kare biçimde
+hazırlanır. Büyük kapanış fiyatı, az sayıda eksen etiketi, gerçek tarih aralığı
+ve okunabilir kaynak notu mobil sohbeti hedefler. Dönem değişimi ilk ve son
+çizilen kapanış arasında hesaplanır; günlük/haftalık değişimle karıştırılmaz.
+
+Git geçmişi ve herkese açık GitHub ref'leri, değerleri açığa çıkarmayan yerel bir
+denetim aracıyla kontrol edilir. Bu, örüntü tabanlı denetimdir; mutlak güvenlik
+sertifikası veya özel GitHub ayarlarının denetlendiği iddiası değildir. Commit
+ve push kullanıcı tarafından yapılır.
+
 - Python 3.12 ile modüler ve asenkron uygulama geliştirme.
 - python-telegram-bot ile komutlar, inline klavyeler ve kişisel kullanıcı akışları.
 - httpx ile REST API entegrasyonu, yanıt doğrulama, önbellek ve hata yönetimi.
@@ -78,8 +94,8 @@ gösterilir. Böylece dış servis hataları kullanıcıya anlaşılır biçimde
    etiketli tek seferlik alarm; test etiketi görüntüde korunmalı.
 7. **Hata yönetimi:** Geçersiz tutar için Türkçe doğrulama mesajı.
 8. **Teknik kalite:** Gerçek pytest sonuçları ve proje klasör yapısı.
-9. **Hesaplama:** `/hesapla 100 USD TRY` sonucu ve veri kaynağı.
-10. **Geçmiş:** 7/30 günlük grafik, gerçek tarih aralığı ve kapanış değişimleri.
+9. **Hesaplama:** Doğrudan `/hesapla 100 USD TRY` sonucu ve veri kaynağı.
+10. **Geçmiş:** Lacivert/yeşil 7/30 günlük grafik, gerçek tarih aralığı ve kapanış değişimleri.
 11. **Günlük özet:** Kullanıcının seçtiği saat, abonelik durumu ve teslim sonucu.
 
 Üretim alarmlarını ve gerçek kur verilerini değiştirmeden bildirim ekranı almak
@@ -92,6 +108,11 @@ Ekran görüntülerinde token, `.env`, kişisel hesap bilgileri ve sohbet ID'ler
 ## Dürüst sunum notu
 
 Kullanıcı önceki sürümün bütün canlı testlerini başarıyla tamamladığını bildirdi.
+Hesaplama butonu, değişimler, grafikler, alarm oluşturma/listeleme/iptal,
+alarm geçmişi ve zamanlanmış günlük özet kullanıcı tarafından ayrıca canlı doğrulandı.
+Bu aşamadaki komut ve tasarım değişiklikleri için yeni canlı teslimat iddiası
+otomatik testlerden türetilmez. Önceki tek seferlik genel hatanın olay kaydı
+olmadığından kesin kök neden belirlenemedi; güvenli konum tanısı eklendi.
 Piyasa ve günlük geçmiş veri sözleşmeleri gerçek HTTP ile doğrulandı; dört gerçek
 grafik üretilip görsel olarak kontrol edildi. Yeni özelliklerin Telegram uçtan uca
 testi bu geliştirme oturumunda yapılmadı. Sentetik test mekanizması

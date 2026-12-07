@@ -3,7 +3,7 @@
 import logging
 
 import httpx
-from telegram import BotCommand
+from telegram import BotCommand, BotCommandScopeAllPrivateChats
 from telegram.ext import (
     AIORateLimiter,
     Application,
@@ -14,6 +14,7 @@ from telegram.ext import (
 )
 
 from kur_bot.alerts import AlertService
+from kur_bot.commands import COMMANDS
 from kur_bot.config import Settings
 from kur_bot.database import Database
 from kur_bot.handlers import Handlers, on_error
@@ -22,20 +23,6 @@ from kur_bot.rates import RateService
 from kur_bot.summaries import SummaryService
 
 LOGGER = logging.getLogger(__name__)
-COMMANDS = [
-    ("start", "Hoş geldiniz ve ana menü"),
-    ("kur", "Döviz kurları ve veri zamanı"),
-    ("alarm", "Yeni kur alarmı"),
-    ("alarmlar", "Alarmlarınızı listeleyin"),
-    ("sil", "Alarmı iptal edin"),
-    ("hesapla", "USD, EUR ve TRY arasında hesaplama"),
-    ("degisim", "Günlük ve haftalık kapanış değişimleri"),
-    ("grafik", "Son 7 ve 30 günlük grafikler"),
-    ("ozet", "Günlük özet saati ve abonelik"),
-    ("yardim", "Kullanım kılavuzu"),
-    ("iptal", "Alarm oluşturmayı iptal edin"),
-    ("kimlik", "Bildirim testi için özel sohbet ID'niz"),
-]
 
 
 def build_application(settings: Settings) -> Application:
@@ -65,7 +52,11 @@ def build_application(settings: Settings) -> Application:
     async def startup(app: Application) -> None:
         await db.initialize()
         await rates.restore()
-        await app.bot.set_my_commands([BotCommand(*cmd) for cmd in COMMANDS])
+        menu = [BotCommand(*cmd) for cmd in COMMANDS]
+        # Explicit private/TR scopes prevent an older BotFather menu shadowing the default.
+        for scope in (None, BotCommandScopeAllPrivateChats()):
+            for language in (None, "tr"):
+                await app.bot.set_my_commands(menu, scope=scope, language_code=language)
         app.job_queue.run_repeating(
             check,
             interval=settings.effective_check_interval,
@@ -96,8 +87,8 @@ def build_application(settings: Settings) -> Application:
         .build()
     )
     app.add_handler(CommandHandler([name for name, _ in COMMANDS], handlers.command))
+    app.add_handler(MessageHandler(filters.COMMAND, handlers.command))
     app.add_handler(CallbackQueryHandler(handlers.callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.text))
-    app.add_handler(MessageHandler(filters.COMMAND, handlers.command))
     app.add_error_handler(on_error)
     return app

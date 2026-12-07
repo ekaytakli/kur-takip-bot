@@ -104,7 +104,10 @@ def test_real_png_rendering(history_payload, days):
     png = chart_png(history, days)
     with Image.open(BytesIO(png)) as im:
         assert im.format == "PNG"
-        assert im.width >= 1000 and im.height >= 500
+        assert im.size == (1200, 1200)
+        assert im.convert("RGB").getpixel((0, 0)) == (11, 20, 38)
+        colors = {color for _, color in im.convert("RGB").getcolors(1500000)}
+        assert (50, 211, 154) in colors  # KurTakip green must survive PNG rendering.
     with pytest.raises(HistoryUnavailable):
         chart_png(history, 90)
 
