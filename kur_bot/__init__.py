@@ -1,0 +1,1 @@
+"""Turkish currency tracking assistant."""
